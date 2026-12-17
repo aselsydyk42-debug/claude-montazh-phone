@@ -714,7 +714,7 @@ def chunk_layout(chunk, st, sub_y, size=None):
         while tw(txt, st["font"], sz) > maxw and sz > 34:
             sz -= 2
     lh = int(sz * 1.22)
-    asz = st["asize"]
+    asz = int(st["asize"] * base / st["size"])  # акцент масштабируется вместе с кеглем
     if acc:
         while tw(acc["w"].upper() if st["acc_mode"] != "color" else acc["w"], st["afont"], asz) > maxw - 60 and asz > 40:
             asz -= 2
