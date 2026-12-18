@@ -939,9 +939,12 @@ def plate_size(text, fname="Montserrat-ExtraBold", size=52):
     return int(max(lw) + 80), int(len(lines) * size * 1.25 + 52), lines
 
 
+BEHIND = dict(scale=1.0)
+
+
 def behind_size(text):
-    sz = 230
-    while tw(text, "Montserrat-Black", sz) > 840 and sz > 90:
+    sz = int(230 * BEHIND["scale"])
+    while tw(text, "Montserrat-Black", sz) > 840 * BEHIND["scale"] and sz > 90:
         sz -= 4
     return sz, int(tw(text, "Montserrat-Black", sz) + 70), int(sz * 0.98 + 40)
 
@@ -949,6 +952,7 @@ def behind_size(text):
 def layout_report(edit, faces, geom, fix=True):
     """проверки + автоподгонка: сабы не задевают подбородок, плашки/текст за головой не на голове"""
     st = dict(STYLES[edit["style"]], **({"asize": edit["asize"]} if edit.get("asize") else {}))
+    BEHIND["scale"] = edit.get("behind_scale", 1.0)
     cam = Camera(edit, geom, faces)
     issues = []
 
@@ -1138,6 +1142,7 @@ class Painter:
         self.np = np
         self.e, self.p, self.f, self.g = edit, probe, faces, geom
         self.st = dict(STYLES[edit["style"]], **({"asize": edit["asize"]} if edit.get("asize") else {}))
+        BEHIND["scale"] = edit.get("behind_scale", 1.0)
         self.acc = hex_rgb(edit["accent"])
         self.cam = Camera(edit, geom, faces)
         self.layouts = [chunk_layout(c, self.st, c.get("sub_y", edit["sub_y"]), edit.get("size"))
