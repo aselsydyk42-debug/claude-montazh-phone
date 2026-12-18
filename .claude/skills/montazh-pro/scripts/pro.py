@@ -948,7 +948,7 @@ def behind_size(text):
 
 def layout_report(edit, faces, geom, fix=True):
     """проверки + автоподгонка: сабы не задевают подбородок, плашки/текст за головой не на голове"""
-    st = STYLES[edit["style"]]
+    st = dict(STYLES[edit["style"]], **({"asize": edit["asize"]} if edit.get("asize") else {}))
     cam = Camera(edit, geom, faces)
     issues = []
 
@@ -1137,7 +1137,7 @@ class Painter:
         import numpy as np
         self.np = np
         self.e, self.p, self.f, self.g = edit, probe, faces, geom
-        self.st = STYLES[edit["style"]]
+        self.st = dict(STYLES[edit["style"]], **({"asize": edit["asize"]} if edit.get("asize") else {}))
         self.acc = hex_rgb(edit["accent"])
         self.cam = Camera(edit, geom, faces)
         self.layouts = [chunk_layout(c, self.st, c.get("sub_y", edit["sub_y"]), edit.get("size"))
