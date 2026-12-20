@@ -74,6 +74,11 @@ STYLES = {
     # лайм: брутально, акцент чёрным на ярком стикере + белая offset-плашка
     "lime": dict(font="Montserrat-ExtraBold", afont="Montserrat-Black", size=62, asize=90,
                  accent="#C8FF2E", dim=0.30, reveal="dim", acc_mode="sticker", outline=3),
+    # влог (GRWM): мелкие строчные субтитры, буквы печатаются; без градиента, наездов и SFX;
+    # заголовок — элемент "title" (Montserrat + жёлтый крупный + рукописный Bad Script)
+    "grwm": dict(font="Montserrat-SemiBold", afont="Montserrat-SemiBold", size=54, asize=54,
+                 accent="#F4E276", dim=0.0, reveal="type", acc_mode="color", outline=0,
+                 lower=True, grad=False, sfx=False),
 }
 
 
@@ -1109,7 +1114,8 @@ def cmd_plan(a):
         print("%2d  %6.2f–%6.2f  %s" % (i + 1, c["start"], c["end"], txt))
     print("планов: %d; наездов: %d; элементов: %s" % (
         len(edit["shots"]), sum(len(s.get("push", [])) for s in edit["shots"]),
-        ", ".join("%s «%s» %.1f с" % ("за головой" if e["kind"] == "behind" else "плашка", e["text"], e["s"])
+        ", ".join("%s «%s» %.1f с" % ({"behind": "за головой", "title": "заголовок"}.get(e["kind"], "плашка"),
+                                         e.get("text") or " / ".join(l["t"] for l in e.get("lines", [])), e["s"])
                   for e in edit.get("elements", [])) or "нет"))
     # где можно поставить плашки с ключевыми мыслями
     plates = [e for e in edit.get("elements", []) if e["kind"] == "plate"]
@@ -1138,6 +1144,14 @@ class Painter:
         self.np = np
         self.e, self.p, self.f, self.g = edit, probe, faces, geom
         self.st = STYLES[edit["style"]]
+        if self.st.get("lower"):
+            import copy
+            edit = copy.deepcopy(edit)
+            for c in edit["chunks"]:
+                for it in c["items"]:
+                    it["w"] = re.sub(r"[.,!?…:;]+$", "", it["w"]).lower()
+                    it["a"] = False
+            self.e = edit
         self.acc = hex_rgb(edit["accent"])
         self.cam = Camera(edit, geom, faces)
         self.layouts = [chunk_layout(c, self.st, c.get("sub_y", edit["sub_y"]), edit.get("size"))
@@ -1179,7 +1193,11 @@ class Painter:
             img = img * (1 - a[:, :, None]) + person * a[:, :, None]
         else:
             self.alpha_prev = None
-        img *= self.grad
+        if self.st.get("grad", True):
+            img *= self.grad
+        for el in self.e.get("elements", []):
+            if el["kind"] == "title" and el["s"] <= t <= el["e"] + 0.4:
+                draw_title(img, el, t)
         for el in self.e.get("elements", []):
             if el["kind"] == "plate" and el.get("_y") is not None and el["s"] - 0.05 <= t <= el["e"] + 0.3:
                 self.draw_plate(img, el, t)
@@ -1256,7 +1274,15 @@ class Painter:
                 for wd in ln["words"]:
                     it = wd["it"]
                     k = (t - it["s"]) / 0.14
-                    if st["reveal"] == "rise":
+                    word = it["w"]
+                    if st["reveal"] == "type":
+                        if t < it["s"]:
+                            continue
+                        dur = max(0.12, min(0.5, it["e"] - it["s"]))
+                        n = int(math.ceil(len(word) * min(1.0, (t - it["s"]) / dur)))
+                        word = word[:max(1, n)]
+                        al, dy = 1.0, 0
+                    elif st["reveal"] == "rise":
                         al = ease(k)
                         dy = (1 - ease_out(k)) * 14
                     else:
@@ -1265,7 +1291,7 @@ class Painter:
                     if al <= 0.01:
                         continue
                     fill = (255, 255, 255)
-                    self.draw_text(layer, (wd["x"], ln["y"] - top + dy), it["w"], st["font"], ln["size"],
+                    self.draw_text(layer, (wd["x"], ln["y"] - top + dy), word, st["font"], ln["size"],
                                    fill, al, outline=st["outline"] if st["outline"] else 0,
                                    shadow=not st["outline"])
             acc = lay["acc"]
@@ -1376,6 +1402,36 @@ class Painter:
         self.blend(img, layer, x0, y0)
 
 
+def draw_title(img, el, t):
+    """заголовок из нескольких строк (свой шрифт/кегль/цвет), слева сверху, мягкая тень,
+    строки появляются по очереди снизу вверх; el: x, y, lines=[{t,f,sz,c,dx,dy}]"""
+    import numpy as np
+    from PIL import Image, ImageDraw
+    k_out = 1 - ease((t - el["e"]) / 0.4) if t > el["e"] else 1.0
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d, ds = ImageDraw.Draw(layer), ImageDraw.Draw(sh)
+    y = el.get("y", 300)
+    for i, ln in enumerate(el["lines"]):
+        k = ease_out((t - el["s"] - 0.12 * i) / 0.45)
+        al = max(0.0, min(k, k_out))
+        f = font(ln["f"], ln["sz"])
+        y += ln.get("dy", 0)
+        x = el.get("x", 110) + ln.get("dx", 0)
+        yy = y + (1 - k) * 24
+        if al > 0.01:
+            c = hex_rgb(ln.get("c", "#FFFFFF"))
+            ds.text((x, yy + 4), ln["t"], font=f, fill=(0, 0, 0, int(110 * al)))
+            d.text((x, yy), ln["t"], font=f, fill=c + (int(255 * al),))
+        y += ln.get("lh", ln["sz"] * 1.0)
+    from PIL import ImageFilter
+    sh = sh.filter(ImageFilter.GaussianBlur(6))
+    for lay in (sh, layer):
+        a = np.asarray(lay).astype(np.float32)
+        al = a[:, :, 3:4] / 255.0
+        img[:] = img * (1 - al) + a[:, :, :3] * al
+
+
 def rounded_mask(w, h, r):
     import numpy as np
     import cv2
@@ -1396,6 +1452,12 @@ def sfx_track(edit, probe, path):
     n = int(probe["duration"] * sr) + sr
     out = np.zeros(n, np.float32)
     rng = np.random.default_rng(7)
+    if not STYLES[edit["style"]].get("sfx", True):
+        import wave
+        with wave.open(path, "wb") as wv:
+            wv.setnchannels(1); wv.setsampwidth(2); wv.setframerate(sr)
+            wv.writeframes(np.zeros(n, "<i2").tobytes())
+        return 0
 
     def env(m, a=0.004, r=0.08):
         t = np.arange(m) / sr
@@ -1587,7 +1649,20 @@ def cmd_render(a):
     n_sfx = sfx_track(edit, probe, sfx)
     out = next_version(os.path.join(P["root"], "Готовые"), P["name"], ".mp4")
     ab = "192k" if a.max_mb else "256k"
-    if probe.get("has_audio"):
+    mus = edit.get("music")
+    if probe.get("has_audio") and mus:
+        D = probe["duration"]
+        run(["ffmpeg", "-y", "-v", "error", "-i", tmp, "-i", probe["source"], "-i", sfx,
+             "-stream_loop", "-1", "-ss", "%.3f" % mus.get("start", 0), "-i", mus["path"], "-filter_complex",
+             "[1:a:0]aresample=48000,aformat=channel_layouts=stereo[v];[2:a]aresample=48000,aformat=channel_layouts=stereo[s];"
+             "[3:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:%.3f,volume=%.1fdB,"
+             "afade=t=in:d=0.4,afade=t=out:st=%.3f:d=1.5[m];"
+             "[v][s][m]amix=inputs=3:duration=first:normalize=0[a]" % (D, mus.get("gain_db", -20), max(0, D - 1.5)),
+             "-map", "0:v", "-map", "[a]", "-c:v", "copy",
+             "-bsf:v", "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1",
+             "-c:a", "aac", "-b:a", ab,
+             "-t", "%.3f" % probe["duration"], "-movflags", "+faststart", out])
+    elif probe.get("has_audio"):
         run(["ffmpeg", "-y", "-v", "error", "-i", tmp, "-i", probe["source"], "-i", sfx, "-filter_complex",
              "[1:a:0]aresample=48000[v];[2:a]aresample=48000,aformat=channel_layouts=stereo[s];"
              "[v][s]amix=inputs=2:duration=first:normalize=0[a]",
