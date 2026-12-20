@@ -940,12 +940,12 @@ def make_chunks(words, cuts, dur):
     return chunks
 
 
-def title_lines(text):
+def title_lines(text, size=None):
     """заголовок: части в *звёздочках* — акцент цветом; КАПСОМ, каждая часть своей строкой"""
     import re
     parts = [p for p in re.split(r"(\*[^*]+\*)", text) if p.strip()]
     lines = [(p.strip("* ").upper(), p.startswith("*")) for p in parts]
-    size = 104
+    size = size or 104
     while size > 60 and max(tw(l, "Montserrat-Black", size) for l, _ in lines) > SAFE_R - SAFE_L - 20:
         size -= 4
     return lines, size, int(size * 1.08) * len(lines)
@@ -957,8 +957,8 @@ def plate_size(text, fname="Montserrat-ExtraBold", size=52):
     return int(max(lw) + 80), int(len(lines) * size * 1.25 + 52), lines
 
 
-def behind_size(text):
-    sz = 230
+def behind_size(text, size=None):
+    sz = size or 230
     while tw(text, "Montserrat-Black", sz) > 840 and sz > 90:
         sz -= 4
     return sz, int(tw(text, "Montserrat-Black", sz) + 70), int(sz * 0.98 + 40)
@@ -1019,7 +1019,7 @@ def layout_report(edit, faces, geom, fix=True):
         for _ in range(8):
             top, chin, hx0, hx1 = head_out(el["s"], el["e"])
             if el["kind"] == "title":
-                _, _, th = title_lines(el["text"])
+                _, _, th = title_lines(el["text"], el.get("size"))
                 y = el.get("y") or SAFE_T + 40
                 if y + th + HEAD_GAP <= top:
                     el["_y"] = int(y); break
@@ -1029,7 +1029,7 @@ def layout_report(edit, faces, geom, fix=True):
                 if y + ph + HEAD_GAP <= top:
                     el["_y"] = int(y); break
             else:
-                sz, bw, bh = behind_size(el["text"])
+                sz, bw, bh = behind_size(el["text"], el.get("size"))
                 # голова перекрывает низ слова на ~130 px
                 y = top + 130 - bh
                 if y >= SAFE_T + 30:
@@ -1386,7 +1386,7 @@ class Painter:
         al = min(k_in, k_out)
         if al <= 0.01:
             return
-        lines, size, h = title_lines(el["text"])
+        lines, size, h = title_lines(el["text"], el.get("size"))
         layer = self.text_layer(W, h + 40)
         y = 10
         for i, (txt, acc) in enumerate(lines):
@@ -1409,7 +1409,7 @@ class Painter:
         al = min(k_in, k_out)
         if al <= 0.01:
             return
-        sz, bw, bh = behind_size(el["text"])
+        sz, bw, bh = behind_size(el["text"], el.get("size"))
         x = 540 - bw / 2
         y = el["_y"] + (1 - k_in) * 30
         np = self.np
