@@ -1725,6 +1725,14 @@ def cmd_render(a):
              "-bsf:v", "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1",
              "-c:a", "aac", "-b:a", ab,
              "-t", "%.3f" % probe["duration"], "-movflags", "+faststart", out])
+    elif probe.get("has_audio"):
+        run(["ffmpeg", "-y", "-v", "error", "-i", tmp, "-i", probe["source"], "-i", sfx, "-filter_complex",
+             "[1:a:0]aresample=48000[v];[2:a]aresample=48000,aformat=channel_layouts=stereo[s];"
+             "[v][s]amix=inputs=2:duration=first:normalize=0[a]",
+             "-map", "0:v", "-map", "[a]", "-c:v", "copy",
+             "-bsf:v", "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1",
+             "-c:a", "aac", "-b:a", ab,
+             "-t", "%.3f" % probe["duration"], "-movflags", "+faststart", out])
     else:
         run(["ffmpeg", "-y", "-v", "error", "-i", tmp, "-c", "copy", "-bsf:v",
              "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1", out])
