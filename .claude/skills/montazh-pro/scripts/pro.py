@@ -1391,10 +1391,15 @@ class Painter:
         lines, size, h = title_lines(el["text"], el.get("size"))
         layer = self.text_layer(W, h + 40)
         y = 10
+        icon = el.get("icon")
+        isz = int(h * 0.95) if icon else 0
+        gap = 26 if icon else 0
+        maxw = max(tw(t_, "Montserrat-Black", size) for t_, _ in lines)
+        shift = -(isz + gap) / 2
         for i, (txt, acc) in enumerate(lines):
             f = "Montserrat-Black"
             lw = tw(txt, f, size)
-            dx = (1 - k_in) * (-60 if i % 2 == 0 else 60)
+            dx = (1 - k_in) * (-60 if i % 2 == 0 else 60) + shift
             self.draw_text(layer, ((W - lw) / 2 + dx, y), txt, f, size,
                            tuple(self.acc) if acc else (255, 255, 255), al, shadow=True)
             y += int(size * 1.08)
@@ -1403,6 +1408,57 @@ class Painter:
         r = (0.34 * self.np.sin(self.np.linspace(0, self.np.pi, y1 - y0, dtype=self.np.float32)) ** 2)[:, None, None] * al
         img[y0:y1] = img[y0:y1] * (1 - r)
         self.blend(img, layer, 0, el["_y"] - 10)
+        if icon:
+            k_ic = ease_out((t - el["s"] - 0.25) / 0.35)
+            if k_ic > 0.01:
+                ic = self.icon_m2(isz)
+                sc = 0.6 + 0.4 * k_ic
+                from PIL import Image
+                ic2 = ic.rotate(-8 * k_ic, resample=Image.BICUBIC, expand=True)
+                ic2 = ic2.resize((max(1, int(ic2.width * sc)), max(1, int(ic2.height * sc))), Image.LANCZOS)
+                arr = self.np.asarray(ic2).copy()
+                arr[:, :, 3] = (arr[:, :, 3] * min(al, k_ic)).astype(self.np.uint8)
+                cx = (W + maxw) / 2 + shift + gap + isz / 2
+                cy = el["_y"] + h / 2
+                self.blend(img, Image.fromarray(arr), cx - ic2.width / 2, cy - ic2.height / 2)
+
+    def icon_m2(self, sz):
+        """иконка «квадратный метр»: стикер цвета акцента, план-квадрат с размерными стрелками и м²"""
+        if getattr(self, "_icon", None) and self._icon.width == sz + 24:
+            return self._icon
+        from PIL import Image, ImageDraw, ImageFilter
+        S = 4
+        big = Image.new("RGBA", ((sz + 24) * S, (sz + 24) * S), (0, 0, 0, 0))
+        d = ImageDraw.Draw(big)
+        o, R = 12 * S, int(sz * 0.22) * S
+        sh = Image.new("RGBA", big.size, (0, 0, 0, 0))
+        ImageDraw.Draw(sh).rounded_rectangle((o + 8 * S, o + 10 * S, o + sz * S + 8 * S, o + sz * S + 10 * S),
+                                             R, fill=(0, 0, 0, 110))
+        big = Image.alpha_composite(big, sh.filter(ImageFilter.GaussianBlur(6 * S)))
+        d = ImageDraw.Draw(big)
+        d.rounded_rectangle((o, o, o + sz * S, o + sz * S), R, fill=tuple(self.acc) + (255,))
+        dark = (22, 22, 22, 255)
+        m = int(sz * 0.24) * S
+        x0, y0, x1, y1 = o + m, o + m, o + sz * S - int(sz * 0.14) * S, o + sz * S - int(sz * 0.14) * S
+        lw = max(2, int(sz * 0.035)) * S
+        d.rectangle((x0, y0, x1, y1), outline=dark, width=lw)
+        # размерные линии сверху и слева
+        t_ = int(sz * 0.12) * S
+        yy, xx = y0 - t_, x0 - t_
+        d.line((x0, yy, x1, yy), fill=dark, width=lw // 2 + S)
+        d.line((xx, y0, xx, y1), fill=dark, width=lw // 2 + S)
+        for a_ in (x0, x1):
+            d.line((a_, yy - t_ // 3, a_, yy + t_ // 3), fill=dark, width=lw // 2 + S)
+        for b_ in (y0, y1):
+            d.line((xx - t_ // 3, b_, xx + t_ // 3, b_), fill=dark, width=lw // 2 + S)
+        f = font("Montserrat-Black", int(sz * 0.34) * S)
+        f2 = font("Montserrat-Black", int(sz * 0.2) * S)
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        bw = d.textlength("м", font=f)
+        d.text((cx - bw * 0.62, cy), "м", font=f, fill=dark, anchor="lm")
+        d.text((cx - bw * 0.62 + bw + S, cy - int(sz * 0.1) * S), "2", font=f2, fill=dark, anchor="lm")
+        self._icon = big.resize((sz + 24, sz + 24), Image.LANCZOS)
+        return self._icon
 
     # ---------- текст за головой
     def draw_behind(self, img, el, t):
