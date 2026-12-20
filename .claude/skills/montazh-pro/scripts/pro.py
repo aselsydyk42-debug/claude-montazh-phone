@@ -1491,7 +1491,8 @@ def sfx_track(edit, probe, path):
     gain = dict(pop=voice * 1.9, tick=voice * 0.9, whoosh=voice * 1.5, soft=voice * 1.5)
     events = []
     for c in edit["chunks"]:
-        events.append(("tick", c["start"]))
+        if not edit.get("one_word"):
+            events.append(("tick", c["start"]))
         acc = next((it for it in c["items"] if it["a"] and not it.get("inline")), None)
         if acc:
             events.append(("pop", acc["s"]))
