@@ -1399,8 +1399,8 @@ class Painter:
                            tuple(self.acc) if acc else (255, 255, 255), al, shadow=True)
             y += int(size * 1.08)
         # мягкое затемнение сверху, чтобы читалось на светлой стене
-        y0, y1 = max(0, el["_y"] - 40), min(H, el["_y"] + h + 50)
-        r = self.np.linspace(0.38, 0, y1 - y0, dtype=self.np.float32)[:, None, None] * al
+        y0, y1 = max(0, el["_y"] - 140), min(H, el["_y"] + h + 120)
+        r = (0.34 * self.np.sin(self.np.linspace(0, self.np.pi, y1 - y0, dtype=self.np.float32)) ** 2)[:, None, None] * al
         img[y0:y1] = img[y0:y1] * (1 - r)
         self.blend(img, layer, 0, el["_y"] - 10)
 
