@@ -770,6 +770,13 @@ class Camera:
                 if t > p["e"]:
                     k = 1 - ease((t - p["e"]) / 0.9)
                 z += (p["z"] - sh["z"]) * k
+        if self.e.get("transitions"):
+            for c in self.e["shots"][1:]:
+                d = t - c["s"]
+                if -0.15 <= d < 0:
+                    z *= 1 + 0.07 * ease((d + 0.15) / 0.15)
+                elif 0 <= d < 0.35:
+                    z *= 1 + 0.12 * (1 - ease_out(d / 0.35))
         return z
 
     def center(self, sh, z):
@@ -933,6 +940,17 @@ def make_chunks(words, cuts, dur):
     return chunks
 
 
+def title_lines(text):
+    """заголовок: части в *звёздочках* — акцент цветом; КАПСОМ, каждая часть своей строкой"""
+    import re
+    parts = [p for p in re.split(r"(\*[^*]+\*)", text) if p.strip()]
+    lines = [(p.strip("* ").upper(), p.startswith("*")) for p in parts]
+    size = 104
+    while size > 60 and max(tw(l, "Montserrat-Black", size) for l, _ in lines) > SAFE_R - SAFE_L - 20:
+        size -= 4
+    return lines, size, int(size * 1.08) * len(lines)
+
+
 def plate_size(text, fname="Montserrat-ExtraBold", size=52):
     lines = split_balanced(text.split())
     lw = [tw(" ".join(l), fname, size) for l in lines]
@@ -1000,7 +1018,12 @@ def layout_report(edit, faces, geom, fix=True):
             continue
         for _ in range(8):
             top, chin, hx0, hx1 = head_out(el["s"], el["e"])
-            if el["kind"] == "plate":
+            if el["kind"] == "title":
+                _, _, th = title_lines(el["text"])
+                y = el.get("y") or SAFE_T + 40
+                if y + th + HEAD_GAP <= top:
+                    el["_y"] = int(y); break
+            elif el["kind"] == "plate":
                 pw, ph, _ = plate_size(el["text"])
                 y = el.get("y") or SAFE_T + 34
                 if y + ph + HEAD_GAP <= top:
@@ -1014,11 +1037,11 @@ def layout_report(edit, faces, geom, fix=True):
             if fix and lower_zoom(el["s"], el["e"]):
                 continue
             issues.append("%s «%s» %.1f–%.1f: не хватает места над головой — перенеси на другое время"
-                          " или убери" % ("плашка" if el["kind"] == "plate" else "текст за головой",
+                          " или убери" % ({"plate": "плашка", "title": "заголовок"}.get(el["kind"], "текст за головой"),
                                            el["text"], el["s"], el["e"]))
             el["_y"] = None
             break
-        if el["e"] - el["s"] < (1.5 if el["kind"] == "behind" else 1.0):
+        if el["kind"] != "title" and el["e"] - el["s"] < (1.5 if el["kind"] == "behind" else 1.0):
             issues.append("«%s» на экране меньше %s с" % (el["text"], "1.5" if el["kind"] == "behind" else "1"))
     for i, c in enumerate(edit["chunks"]):
         if c["end"] - c["start"] < MIN_CHUNK - 1e-3:
@@ -1109,7 +1132,7 @@ def cmd_plan(a):
         print("%2d  %6.2f–%6.2f  %s" % (i + 1, c["start"], c["end"], txt))
     print("планов: %d; наездов: %d; элементов: %s" % (
         len(edit["shots"]), sum(len(s.get("push", [])) for s in edit["shots"]),
-        ", ".join("%s «%s» %.1f с" % ("за головой" if e["kind"] == "behind" else "плашка", e["text"], e["s"])
+        ", ".join("%s «%s» %.1f с" % ({"behind": "за головой", "title": "заголовок"}.get(e["kind"], "плашка"), e["text"], e["s"])
                   for e in edit.get("elements", [])) or "нет"))
     # где можно поставить плашки с ключевыми мыслями
     plates = [e for e in edit.get("elements", []) if e["kind"] == "plate"]
@@ -1183,7 +1206,16 @@ class Painter:
         for el in self.e.get("elements", []):
             if el["kind"] == "plate" and el.get("_y") is not None and el["s"] - 0.05 <= t <= el["e"] + 0.3:
                 self.draw_plate(img, el, t)
+        for el in self.e.get("elements", []):
+            if el["kind"] == "title" and el.get("_y") is not None and el["s"] - 0.05 <= t <= el["e"] + 0.35:
+                self.draw_title(img, el, t)
         self.draw_subs(img, t)
+        if self.e.get("transitions"):
+            for c in self.e["shots"][1:]:
+                d = t - c["s"]
+                if 0 <= d < 0.2:
+                    fl = 0.5 * (1 - ease_out(d / 0.2))
+                    img[:] = img * (1 - fl) + 255 * fl
         if self.e.get("progress", True) and self.sp0 <= t <= self.sp1:
             k = (t - self.sp0) / max(0.1, self.sp1 - self.sp0)
             y = SAFE_T + 6
@@ -1347,6 +1379,29 @@ class Painter:
                            (255, 255, 255), al, shadow=True)
         self.blend(img, layer, x, y)
 
+    # ---------- заголовок сверху (как в трендовых Reels)
+    def draw_title(self, img, el, t):
+        k_in = ease_out((t - el["s"]) / 0.4)
+        k_out = 1 - ease((t - el["e"]) / 0.35) if t > el["e"] else 1.0
+        al = min(k_in, k_out)
+        if al <= 0.01:
+            return
+        lines, size, h = title_lines(el["text"])
+        layer = self.text_layer(W, h + 40)
+        y = 10
+        for i, (txt, acc) in enumerate(lines):
+            f = "Montserrat-Black"
+            lw = tw(txt, f, size)
+            dx = (1 - k_in) * (-60 if i % 2 == 0 else 60)
+            self.draw_text(layer, ((W - lw) / 2 + dx, y), txt, f, size,
+                           tuple(self.acc) if acc else (255, 255, 255), al, shadow=True)
+            y += int(size * 1.08)
+        # мягкое затемнение сверху, чтобы читалось на светлой стене
+        y0, y1 = max(0, el["_y"] - 40), min(H, el["_y"] + h + 50)
+        r = self.np.linspace(0.38, 0, y1 - y0, dtype=self.np.float32)[:, None, None] * al
+        img[y0:y1] = img[y0:y1] * (1 - r)
+        self.blend(img, layer, 0, el["_y"] - 10)
+
     # ---------- текст за головой
     def draw_behind(self, img, el, t):
         k_in = ease_out((t - el["s"]) / 0.35)
@@ -1442,6 +1497,9 @@ def sfx_track(edit, probe, path):
         if el.get("_y") is None:
             continue
         events.append(("whoosh" if el["kind"] == "behind" else "soft", el["s"] - (0.18 if el["kind"] == "behind" else 0.05)))
+    if edit.get("transitions"):
+        for c in edit["shots"][1:]:
+            events.append(("whoosh", c["s"] - 0.25))
     for kind, t in events:
         i = int(max(0, t) * sr)
         s = snd[kind] * gain[kind]
@@ -1501,7 +1559,7 @@ def cmd_sketches(a):
     cand = []
     for el in edit.get("elements", []):
         if el.get("_y") is not None:
-            cand.append((el["s"] + 0.8, "за головой" if el["kind"] == "behind" else "плашка"))
+            cand.append((el["s"] + 0.8, {"behind": "за головой", "title": "заголовок"}.get(el["kind"], "плашка")))
     for i, c in enumerate(edit["chunks"]):
         acc = next((it for it in c["items"] if it["a"] and not it.get("inline")), None)
         cand.append((min(c["end"] - 0.06, (acc["s"] + 0.3) if acc else c["items"][-1]["s"] + 0.3),
