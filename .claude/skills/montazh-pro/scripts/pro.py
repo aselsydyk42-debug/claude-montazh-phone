@@ -1668,8 +1668,14 @@ def cmd_render(a):
     pt = Painter(edit, probe, faces, geom)
     bw, bh = geom["bw"], geom["bh"]
     tmp = os.path.join(P["work"], "video_only.mp4")
+    vf = src_filters(probe, bw, bh, fps="%.6f" % out_fps)
+    enh = edit.get("enhance")
+    if enh:  # только по просьбе пользователя: резкость и насыщенность исходника (до текста)
+        fx = "unsharp=5:5:%.2f:3:3:0,eq=saturation=%.3f:contrast=%.3f" % (
+            enh.get("sharp", 0.6), enh.get("sat", 1.12), enh.get("contrast", 1.0))
+        vf = vf.replace("scale=", fx + ",scale=", 1)  # в YUV, до перевода в RGB
     dec = subprocess.Popen(["ffmpeg", "-v", "error", "-i", probe["source"], "-an", "-vf",
-                            src_filters(probe, bw, bh, fps="%.6f" % out_fps), "-f", "rawvideo", "-"],
+                            vf, "-f", "rawvideo", "-"],
                            stdout=subprocess.PIPE)
     rate = []
     if a.max_mb:
@@ -1704,10 +1710,17 @@ def cmd_render(a):
     n_sfx = sfx_track(edit, probe, sfx)
     out = next_version(os.path.join(P["root"], "Готовые"), P["name"], ".mp4")
     ab = "192k" if a.max_mb else "256k"
-    if probe.get("has_audio"):
-        run(["ffmpeg", "-y", "-v", "error", "-i", tmp, "-i", probe["source"], "-i", sfx, "-filter_complex",
-             "[1:a:0]aresample=48000[v];[2:a]aresample=48000,aformat=channel_layouts=stereo[s];"
-             "[v][s]amix=inputs=2:duration=first:normalize=0[a]",
+    mus = edit.get("music")
+    if probe.get("has_audio") and mus and os.path.exists(mus["path"]):
+        D = probe["duration"]
+        run(["ffmpeg", "-y", "-v", "error", "-i", tmp, "-i", probe["source"], "-i", sfx,
+             "-ss", "%.3f" % mus.get("start", 0), "-i", mus["path"], "-filter_complex",
+             "[1:a:0]aresample=48000,aformat=channel_layouts=stereo,asplit=2[v][vk];"
+             "[2:a]aresample=48000,aformat=channel_layouts=stereo[s];"
+             "[3:a]aresample=48000,aformat=channel_layouts=stereo,volume=%.3f,"
+             "afade=t=in:d=0.6,afade=t=out:st=%.3f:d=1.5[m0];"
+             "[m0][vk]sidechaincompress=threshold=%.3f:ratio=%.2f:attack=20:release=400[m];"
+             "[v][s][m]amix=inputs=3:duration=first:normalize=0[a]" % (mus.get("vol", 0.3), max(0, D - 1.5), mus.get("duck_th", 0.04), mus.get("duck_ratio", 3)),
              "-map", "0:v", "-map", "[a]", "-c:v", "copy",
              "-bsf:v", "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1",
              "-c:a", "aac", "-b:a", ab,
