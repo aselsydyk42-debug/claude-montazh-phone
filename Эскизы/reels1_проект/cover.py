@@ -27,8 +27,8 @@ yy=np.arange(H)[:,None,None]
 ss=lambda a:np.clip(a,0,1)**2*(3-2*np.clip(a,0,1))
 
 c=cv2.VideoCapture(B+"Исходники/reels1.mov");n=0;F={}
-want={2448:(408,912),952:(475,912),720:(445,912)}
-while len(F)<3 and c.grab():
+want={77:(472,925)}
+while len(F)<1 and c.grab():
     if n in want:F[n]=cv2.cvtColor(c.retrieve()[1],cv2.COLOR_BGR2RGB)
     n+=1
 Q=[]
@@ -39,5 +39,5 @@ for i,(k,(x,cw)) in enumerate(want.items()):
     m=ss((yy-Y)/130.)*(1-ss((yy-(Y+fh-170))/165.));o=bl*(1-m)+o*m
     o*=(.35+.65*ss((yy-120)/330.))*(1-.82*ss((yy-1130)/470.))
     im=img(o);t(im,"Блогтың арқасында нені",540,1375,66,WH);t(im,"тегін",540,1475,215,PINK,True);t(im,"алдық?",540,1572,66,WH)
-    im.convert("RGB").save(B+"Готовые/reels1_обложка_v2_%d.png"%(i+1));Q.append(np.array(im.convert("RGB").resize((600,1067),Image.LANCZOS)))
+    im.convert("RGB").save(B+"Готовые/reels1_обложка_v3.png");Q.append(np.array(im.convert("RGB").resize((600,1067),Image.LANCZOS)))
 Image.fromarray(np.hstack(Q)).save(R+"cov.jpg",quality=93)
