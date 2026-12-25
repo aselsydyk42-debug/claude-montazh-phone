@@ -78,3 +78,13 @@ if sys.argv[2]=="sketch":
     sh=Image.new("RGB",(C*(w+8),-(-len(ts)//C)*(h+8)),"white")
     for i,t in enumerate(ts): sh.paste(frame(grab(t),t).resize((w,h),Image.LANCZOS),(i%C*(w+8)+4,i//C*(h+8)+4))
     sh.save(sys.argv[3],quality=92)
+if sys.argv[2]=="render": # render out.mp4 первый_кадр последний_кадр
+    a,b=int(sys.argv[4]),int(sys.argv[5]);cv2.setNumThreads(1)
+    r=subprocess.Popen(["ffmpeg","-v","error","-threads","2","-ss","%.4f"%max(0,a/30-.004),"-i",E["src"],"-frames:v",str(b-a),"-f","rawvideo","-pix_fmt","bgr24","-"],stdout=subprocess.PIPE)
+    w=subprocess.Popen(["ffmpeg","-v","error","-y","-f","rawvideo","-pix_fmt","rgb24","-s","1920x1080","-r","30","-i","-","-vf","scale=out_color_matrix=bt709:out_range=tv,format=yuv420p","-c:v","libx264","-preset","fast","-crf","19","-maxrate","8M","-bufsize","16M","-threads","1","-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709",sys.argv[3]],stdin=subprocess.PIPE)
+    n=0
+    for i in range(a,b):
+        q=r.stdout.read(1920*1080*3)
+        if len(q)<1920*1080*3: break
+        w.stdin.write(frame(np.frombuffer(q,np.uint8).reshape(1080,1920,3),i/30).tobytes());n+=1
+    w.stdin.close();w.wait();print(a,b,"кадров",n)
