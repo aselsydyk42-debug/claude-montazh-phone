@@ -41,22 +41,26 @@ def crop(f,cx,y0,h,w,ow,oh):
 PIC={}
 def cam(m): # план: зум и точка, к которой наезжаем
     return dict(LR=(1.0,960,540),L=(1.08,655,400),R=(1.08,1215,400))[m]
+def card(p):
+    if p["f"] not in PIC:
+        g=Image.open(R+"/"+p["f"]).convert("RGB");w=p["w"];h=int(w*g.height/g.width);P=36
+        g=g.resize((w,h),Image.LANCZOS);m=Image.new("L",(w*3,h*3),0);ImageDraw.Draw(m).rounded_rectangle((0,0,w*3-1,h*3-1),84,fill=255);m=m.resize((w,h),Image.LANCZOS)
+        a=Image.new("L",(w+2*P,h+2*P),0);a.paste(m,(P,P));o=Image.new("RGBA",a.size,(0,0,0,0))
+        o.putalpha(a.filter(ImageFilter.GaussianBlur(14)).point(lambda v:int(v*.5)));o.paste(g,(P,P),m);PIC[p["f"]]=o
+    return PIC[p["f"]]
 def frame(f,t):
     """горизонтальный кадр: обе героини видны, мягкий наезд к говорящей"""
     pic=next((p for p in E["pics"] if p["s"]<=t<p["e"]),None);suby=E.get("suby",770)
     n=[i for i,s in enumerate(E["shots"]) if s[0]<=t][-1]
     B=cam(E["shots"][n][1]);A=cam(E["shots"][n-1][1]) if n else B
     q=ease((t-E["shots"][n][0])/.9);z,cx,cy=[u+(v-u)*q for u,v in zip(A,B)]
-    if pic:
-        if pic["f"] not in PIC:
-            g=cv2.imread(R+"/"+pic["f"]);h,w=g.shape[:2];k=W/w;bh=int(H/k);y=(h-bh)//2
-            bg=cv2.GaussianBlur(cv2.resize(g[y:y+bh],(W,H)),(0,0),40);PIC[pic["f"]]=(g,(bg*.75).astype(np.uint8))
-        g,bg=PIC[pic["f"]];h,w=g.shape[:2];k=H/h*(1+.06*(t-pic["s"])/(pic["e"]-pic["s"]))
-        M=np.float32([[k,0,W/2-w/2*k],[0,k,H/2-h/2*k]])
-        o=cv2.warpAffine(g,M,(W,H),dst=bg.copy(),flags=cv2.INTER_AREA,borderMode=cv2.BORDER_TRANSPARENT)
-    else:
-        M=np.float32([[z,0,cx-cx*z],[0,z,cy-cy*z]]);o=cv2.warpAffine(f,M,(W,H),flags=cv2.INTER_CUBIC,borderMode=cv2.BORDER_REPLICATE)
+    M=np.float32([[z,0,cx-cx*z],[0,z,cy-cy*z]]);o=cv2.warpAffine(f,M,(W,H),flags=cv2.INTER_CUBIC,borderMode=cv2.BORDER_REPLICATE)
     im=Image.fromarray(cv2.cvtColor(o,cv2.COLOR_BGR2RGB)).convert("RGBA")
+    if pic: # карточка поверх видео, сбоку от говорящей, лица не закрывает
+        o=card(pic);q=ease((t-pic["s"])/.25);u=1-ease((t-pic["e"]+.2)/.2);z=.85+.15*q
+        o=o.resize((int(o.width*z),int(o.height*z)),Image.LANCZOS)
+        o.putalpha(o.getchannel("A").point(lambda v:int(v*q*u)))
+        im.alpha_composite(o,(int(pic["x"]-o.width/2),int(pic["y"]-o.height/2)))
     for i,l in enumerate(E["lines"]):
         if l["s"]<=t<l["e"]:
             a,b=layer(i);out=1-ease((t-l["e"]+.1)/.1)
