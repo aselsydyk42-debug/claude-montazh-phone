@@ -11,7 +11,7 @@ def text(t,k,size,col):
     while True:
         f=fnt(k,size);tr=0 if k=="script" else -size*0.055
         w=f.getlength(t) if k=="script" else sum(f.getlength(c)+tr for c in t)
-        if w<=1100 or size<40: break
+        if w<=1500 or size<40: break
         size-=2
     P=40;im=Image.new("L",(int(w)+2*P,int(size*1.7)+2*P),0);d=ImageDraw.Draw(im)
     if k=="script": d.text((P,P),t,font=f,fill=255,stroke_width=3,stroke_fill=255)
@@ -25,9 +25,9 @@ def text(t,k,size,col):
 CACHE={}
 def layer(i):
     if i not in CACHE:
-        l=E["lines"][i];a=text(l["w"],"b",74,(255,255,255)) if l.get("w") else None
+        l=E["lines"][i];K=l.get("k",1);a=text(l["w"],"b",int(74*K),(255,255,255)) if l.get("w") else None
         k="script" if l.get("script") else "b"
-        b=text(l["p"],k,230 if k=="script" else 112,(255,255,255) if l.get("white") else PINK) if l.get("p") else None
+        b=text(l["p"],k,int((230 if k=="script" else 112)*K),(255,255,255) if l.get("white") else PINK) if l.get("p") else None
         CACHE[i]=(a,b)
     return CACHE[i]
 def put(im,o,cy,alpha,blur):
@@ -63,12 +63,12 @@ def frame(f,t):
         im.alpha_composite(o,(int(pic["x"]-o.width/2),int(pic["y"]-o.height/2)))
     for i,l in enumerate(E["lines"]):
         if l["s"]<=t<l["e"]:
-            a,b=layer(i);out=1-ease((t-l["e"]+.1)/.1)
+            a,b=layer(i);K=l.get("k",1);suby=l.get("y",E.get("suby",770));out=1-ease((t-l["e"]+.1)/.1)
             if a:
                 q=ease((t-l["s"])/.15);put(im,a[0],suby+(1-q)*14,q*out,0)
             if b:
                 q=ease((t-l.get("ps",l["s"]))/.3)
-                if q>0:put(im,b[0],suby+((118 if l.get("script") else 84) if a else 0),q*out,(1-q)*16)
+                if q>0:put(im,b[0],suby+((118 if l.get("script") else 84)*K if a else 0),q*out,(1-q)*16)
     return im.convert("RGB")
 def grab(t):
     r=subprocess.run(["ffmpeg","-v","error","-ss",str(t),"-i",E["src"],"-frames:v","1","-f","rawvideo","-pix_fmt","bgr24","-"],stdout=subprocess.PIPE).stdout

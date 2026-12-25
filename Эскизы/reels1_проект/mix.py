@@ -17,6 +17,6 @@ while len(o)<len(v)+x:
 o=o[:len(v)]
 db=lambda a:20*np.log10(np.sqrt((a**2).mean())+1e-9)
 k=np.abs(v).max(1);fr=np.sqrt((v[:len(v)//4410*4410]**2).mean(1).reshape(-1,4410).mean(1));sp=20*np.log10(np.sqrt((fr[fr>np.percentile(fr,50)]**2).mean()))
-g=10**((sp-11-db(o))/20);o*=g;t=int(1.5*sr);o[-t:]*=np.linspace(1,0,t)[:,None]
+g=10**((sp-17-db(o))/20);o*=g;t=int(1.5*sr);o[-t:]*=np.linspace(1,0,t)[:,None]
 y=v+o;print("голос %.1f дБ (речь %.1f), музыка %.1f дБ, пик голоса %.2f, пик микса %.2f"%(db(v),sp,db(o),k.max(),np.abs(y).max()))
 sf.write(R+"/mix.wav",np.clip(y,-1,1),sr,subtype="PCM_24")
