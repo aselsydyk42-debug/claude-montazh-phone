@@ -44,7 +44,7 @@ def cam(m): # план: зум и точка, к которой наезжаем
 def card(p):
     if p["f"] not in PIC:
         g=Image.open(R+"/"+p["f"]).convert("RGB");w=p["w"];h=int(w*g.height/g.width);P=36
-        g=g.resize((w,h),Image.LANCZOS);m=Image.new("L",(w*3,h*3),0);ImageDraw.Draw(m).rounded_rectangle((0,0,w*3-1,h*3-1),84,fill=255);m=m.resize((w,h),Image.LANCZOS)
+        g=g.resize((w,h),Image.LANCZOS);m=Image.new("L",(w*3,h*3),0);ImageDraw.Draw(m).rounded_rectangle((0,0,w*3-1,h*3-1),60,fill=255);m=m.resize((w,h),Image.LANCZOS)
         a=Image.new("L",(w+2*P,h+2*P),0);a.paste(m,(P,P));o=Image.new("RGBA",a.size,(0,0,0,0))
         o.putalpha(a.filter(ImageFilter.GaussianBlur(14)).point(lambda v:int(v*.5)));o.paste(g,(P,P),m);PIC[p["f"]]=o
     return PIC[p["f"]]
