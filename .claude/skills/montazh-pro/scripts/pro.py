@@ -1329,6 +1329,11 @@ class Painter:
         st = self.st
         k_out = 1 - ease((t - el["e"] + 0.25) / 0.25) if t > el["e"] - 0.25 else 1.0
         y = el["_y"]
+        if el.get("y2") is not None and t >= el.get("y2_from", 0):
+            y = el["y2"]                                      # другое место после склейки (не на лице)
+        if el.get("items"):
+            self.draw_collage(img, el, t, y, k_out)
+            return
         for i, raw in enumerate(el["text"].split("\n")):
             is_acc = raw.startswith("*")
             txt = disp(raw.strip("*"), st)
@@ -1349,6 +1354,24 @@ class Painter:
                 self.soft_dark(img, layer, 0, yy, 0.45, 26)
                 self.blend(img, layer, 0, yy)
             y += h + 34
+
+    def draw_collage(self, img, el, t, y, k_out):
+        """заголовок-коллаж: слова разными шрифтами, со сдвигом и нахлёстом.
+        items: text, font, size, dy (верх букв от y), l или r (край букв по X), acc, d (задержка)"""
+        full = self.text_layer(W, H)
+        for i, it in enumerate(el["items"]):
+            k = ease_out((t - el["s"] + 0.10 - it.get("d", i * 0.12)) / 0.35)
+            al = min(k, k_out)
+            if al <= 0.01:
+                continue
+            x0, y0, x1, _ = font(it["font"], it["size"]).getbbox(it["text"])
+            x = it["l"] - x0 if "l" in it else it["r"] - x1
+            one = self.text_layer(W, H)
+            self.draw_text(one, (x, y + it["dy"] - y0 + (1 - k) * 34), it["text"], it["font"], it["size"],
+                           self.acc if it.get("acc") else (255, 255, 255), al, shadow=True)
+            full.alpha_composite(one)
+        self.soft_dark(img, full, 0, 0, 0.42, 26)
+        self.blend(img, full, 0, 0)
 
     # ---------- фото на весь кадр + самолёт по пунктирной дуге
     def draw_flight(self, img, el, t):
@@ -1399,7 +1422,7 @@ class Painter:
     def draw_subs(self, img, t):
         st = self.st
         for c, lay in zip(self.e["chunks"], self.layouts):
-            if not (c["start"] <= t < c["end"]):
+            if not (c["start"] <= t < c["end"]) or c.get("hide"):
                 continue
             top, bottom = lay["top"] - 20, lay["bottom"] + 20
             layer = self.text_layer(W, bottom - top)
@@ -1631,6 +1654,8 @@ def sfx_track(edit, probe, path):
     gain = dict(pop=voice * 1.9, tick=voice * 0.9, whoosh=voice * 1.5, soft=voice * 1.5, flight=voice * 1.8)
     events = []
     for c in edit["chunks"]:
+        if c.get("hide"):
+            continue
         events.append(("tick", c["start"]))
         acc = next((it for it in c["items"] if it["a"] and not it.get("inline")), None)
         if acc:
