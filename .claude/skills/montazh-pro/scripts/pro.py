@@ -74,6 +74,23 @@ STYLES = {
     # лайм: брутально, акцент чёрным на ярком стикере + белая offset-плашка
     "lime": dict(font="Montserrat-ExtraBold", afont="Montserrat-Black", size=62, asize=90,
                  accent="#C8FF2E", dim=0.30, reveal="dim", acc_mode="sticker", outline=3),
+    # --- шрифтовые стили: кремовый акцент, мягкое затемнение под текстом (soft)
+    # высокий плотный гротеск КАПСОМ (в духе Druk)
+    "druk": dict(font="FiraSansExtraCondensed-Black", afont="FiraSansExtraCondensed-Black", size=84, asize=150,
+                 accent="#F8ECA6", dim=0.45, reveal="dim", acc_mode="color", outline=0, caps=True, soft=True,
+                 tfont="FiraSansExtraCondensed-Black", tsize=150, tasize=270),
+    # каллиграфия + гротеск (в духе Diploma Script + Manrope); в рукописном нет букв ә ғ қ ң ө ұ ү
+    "script": dict(font="Montserrat-SemiBold", afont="GreatVibes-Regular", size=64, asize=150,
+                   accent="#F8ECC8", dim=0.45, reveal="dim", acc_mode="color", outline=0, soft=True,
+                   afallback="YesevaOne-Regular", tfont="Montserrat-Medium", tsize=92, tasize=270),
+    # антиква + округлый гротеск (в духе Bergamasco + Comfortaa)
+    "serif": dict(font="Comfortaa-Bold", afont="YesevaOne-Regular", size=64, asize=108,
+                  accent="#F8ECA6", dim=0.45, reveal="dim", acc_mode="color", outline=0, soft=True,
+                  tfont="Comfortaa-Bold", tsize=92, tasize=190),
+    # геометрический гротеск (в духе Involve)
+    "geo": dict(font="MontserratAlternates-SemiBold", afont="MontserratAlternates-SemiBold", size=64, asize=96,
+                accent="#F8ECA6", dim=0.45, reveal="dim", acc_mode="color", outline=0, soft=True,
+                tfont="MontserratAlternates-SemiBold", tsize=96, tasize=160),
 }
 
 
@@ -662,6 +679,27 @@ def tw(text, fname, size):
     return font(fname, size).getlength(text)
 
 
+def disp(text, st):
+    return text.upper() if st.get("caps") else text
+
+
+_CMAP = {}
+
+
+def acc_font(text, st):
+    """шрифт акцента; если в нём нет нужных букв (казахские) — запасной"""
+    fb = st.get("afallback")
+    if fb:
+        name = st["afont"]
+        if name not in _CMAP:
+            f = font(name, 40)
+            _CMAP[name] = (f, bytes(f.getmask("\U0010FFFD")))
+        f, miss = _CMAP[name]
+        if any(bytes(f.getmask(ch)) == miss for ch in text if ch.strip()):
+            return fb
+    return st["afont"]
+
+
 def line_len(items):
     return sum(len(it["w"]) + 1 for it in items) - 1
 
@@ -705,46 +743,62 @@ def fits(items):
 def chunk_layout(chunk, st, sub_y, size=None):
     """позиции слов фразы: список строк [(items, font, size, y)], акцент, верх/низ блока"""
     base = size or st["size"]
-    lines = split_lines(chunk["items"])
     acc = next((it for it in chunk["items"] if it["a"] and not it.get("inline")), None)
+    n_pre = None
+    if acc and st.get("soft"):
+        ia = chunk["items"].index(acc)
+        pre, post = split_lines(chunk["items"][:ia]), split_lines(chunk["items"][ia + 1:])
+        lines, n_pre = pre + post, len(pre)
+    else:
+        lines = split_lines(chunk["items"])
     maxw = SUB_R - SUB_L
     sz = base
     for ln in lines:
-        txt = " ".join(it["w"] for it in ln)
+        txt = " ".join(disp(it["w"], st) for it in ln)
         while tw(txt, st["font"], sz) > maxw and sz > 34:
             sz -= 2
     lh = int(sz * 1.22)
     asz = st["asize"]
     if acc:
-        while tw(acc["w"].upper() if st["acc_mode"] != "color" else acc["w"], st["afont"], asz) > maxw - 60 and asz > 40:
+        atxt = acc["w"].upper() if st["acc_mode"] != "color" else disp(acc["w"], st)
+        afn = acc_font(atxt, st)
+        while tw(atxt, afn, asz) > maxw - 60 and asz > 40:
             asz -= 2
-    gap = 22
+    gap = 6 if st.get("soft") else 22
     acc_h = int(asz * 1.15) + (36 if st["acc_mode"] in ("plate", "glass", "sticker") else 0) if acc else 0
     block_h = lh * len(lines) + (gap + acc_h if acc else 0)
     top = int(sub_y - block_h / 2)
     out_lines, y = [], top
-    for ln in lines:
+    acc_y = None
+    for li, ln in enumerate(lines):
+        if n_pre is not None and li == n_pre:
+            acc_y = y + (gap if li else 0)
+            y = acc_y + acc_h + (0 if li else gap)
         f = font(st["font"], sz)
         words, x = [], None
-        txt = " ".join(it["w"] for it in ln)
+        txt = " ".join(disp(it["w"], st) for it in ln)
         width = f.getlength(txt)
         x = 540 - width / 2
         space = f.getlength(" ")
         for it in ln:
-            ww = f.getlength(it["w"])
-            words.append(dict(it=it, x=x, w=ww))
+            ww = f.getlength(disp(it["w"], st))
+            words.append(dict(it=it, x=x, w=ww, text=disp(it["w"], st)))
             x += ww + space
         out_lines.append(dict(words=words, y=y, size=sz, h=lh))
         y += lh
     accd = None
     if acc:
-        y += gap
-        atxt = acc["w"].upper() if st["acc_mode"] != "color" else acc["w"]
-        f = font(st["afont"], asz)
-        aw = f.getlength(atxt)
-        accd = dict(it=acc, text=atxt, size=asz, x=540 - aw / 2, y=y, w=aw, h=acc_h)
-        y += acc_h
+        aw = font(afn, asz).getlength(atxt)
+        end_y = y
+        if acc_y is None:
+            acc_y = y + gap
+            end_y = acc_y + acc_h
+        accd = dict(it=acc, text=atxt, font=afn, size=asz, x=540 - aw / 2, y=acc_y, w=aw, h=acc_h)
+        y = end_y
     return dict(lines=out_lines, acc=accd, top=top, bottom=y, size=sz)
+
+
+KIND_RU = dict(behind="за головой", plate="плашка", title="заголовок", flight="фото + самолёт")
 
 
 # ================================================================ камера
@@ -996,6 +1050,9 @@ def layout_report(edit, faces, geom, fix=True):
             issues.append("фраза %d: субтитры ниже safe zone" % (i + 1))
     # 2) плашки и текст за головой
     for el in edit.get("elements", []):
+        if el["kind"] in ("title", "flight"):
+            el["_y"] = int(el.get("y") or 300)
+            continue
         if not el.get("text"):
             continue
         for _ in range(8):
@@ -1109,7 +1166,7 @@ def cmd_plan(a):
         print("%2d  %6.2f–%6.2f  %s" % (i + 1, c["start"], c["end"], txt))
     print("планов: %d; наездов: %d; элементов: %s" % (
         len(edit["shots"]), sum(len(s.get("push", [])) for s in edit["shots"]),
-        ", ".join("%s «%s» %.1f с" % ("за головой" if e["kind"] == "behind" else "плашка", e["text"], e["s"])
+        ", ".join("%s «%s» %.1f с" % (KIND_RU[e["kind"]], e.get("text", ""), e["s"])
                   for e in edit.get("elements", [])) or "нет"))
     # где можно поставить плашки с ключевыми мыслями
     plates = [e for e in edit.get("elements", []) if e["kind"] == "plate"]
@@ -1164,6 +1221,13 @@ class Painter:
         beh = [el for el in self.e.get("elements", []) if el["kind"] == "behind" and el.get("_y") is not None
                and el["s"] - 0.05 <= t <= el["e"] + 0.35]
         img = out.astype(np.float32)
+        titles = [el for el in self.e.get("elements", []) if el["kind"] == "title" and el["s"] - 0.05 <= t < el["e"]]
+        for el in self.e.get("elements", []):
+            if el["kind"] == "flight" and el["s"] <= t < el["e"]:
+                self.draw_flight(img, el, t)
+        # заголовок уходит за человека только с секунды behind_from (раньше человека на его месте нет)
+        tb = [el for el in titles if el.get("behind_from") is not None and t >= el["behind_from"]]
+        beh = beh + tb
         if beh:
             if self.vision is None:
                 self.vision = Vision()
@@ -1175,11 +1239,14 @@ class Painter:
             self.alpha_prev = a
             person = img.copy()
             for el in beh:
-                self.draw_behind(img, el, t)
+                (self.draw_title if el["kind"] == "title" else self.draw_behind)(img, el, t)
             img = img * (1 - a[:, :, None]) + person * a[:, :, None]
         else:
             self.alpha_prev = None
         img *= self.grad
+        for el in titles:
+            if el not in tb:
+                self.draw_title(img, el, t)
         for el in self.e.get("elements", []):
             if el["kind"] == "plate" and el.get("_y") is not None and el["s"] - 0.05 <= t <= el["e"] + 0.3:
                 self.draw_plate(img, el, t)
@@ -1244,6 +1311,90 @@ class Painter:
         else:
             d.text(xy, text, font=f, fill=fill + (a,))
 
+    def soft_dark(self, img, layer, x, y, strength=0.6, sigma=20):
+        """мягкое тёмное облако под текстом — читается на любом фоне"""
+        import cv2
+        np = self.np
+        a = np.asarray(layer)[:, :, 3].astype(np.float32) / 255.0
+        p = sigma * 2
+        a = cv2.copyMakeBorder(a, p, p, 0, 0, cv2.BORDER_CONSTANT)
+        a = np.clip(cv2.GaussianBlur(a, (0, 0), sigma) * 2.0, 0, 1) * strength
+        x, y = int(round(x)), int(round(y)) - p
+        y0, y1 = max(0, y), min(H, y + a.shape[0])
+        x0, x1 = max(0, x), min(W, x + a.shape[1])
+        img[y0:y1, x0:x1] *= (1 - a[y0 - y:y1 - y, x0 - x:x1 - x])[:, :, None]
+
+    # ---------- заголовок: строки, акцент в *звёздочках* крупнее и другим шрифтом
+    def draw_title(self, img, el, t):
+        st = self.st
+        k_out = 1 - ease((t - el["e"] + 0.25) / 0.25) if t > el["e"] - 0.25 else 1.0
+        y = el["_y"]
+        for i, raw in enumerate(el["text"].split("\n")):
+            is_acc = raw.startswith("*")
+            txt = disp(raw.strip("*"), st)
+            fn = acc_font(txt, st) if is_acc else st.get("tfont", st["font"])
+            sz = st.get("tasize", 170) if is_acc else st.get("tsize", 96)
+            while tw(txt, fn, sz) > 800 and sz > 50:
+                sz -= 2
+            # с первого кадра заголовок уже читается, строки лишь мягко доезжают
+            k = ease_out((t - el["s"] + 0.12 - i * 0.10) / 0.45)
+            al = min(k, k_out)
+            x0, y0, x1, y1 = font(fn, sz).getbbox(txt)
+            h = y1 - y0
+            if al > 0.01:
+                layer = self.text_layer(W, h + 60)
+                self.draw_text(layer, (540 - (x0 + x1) / 2.0, 30 - y0), txt, fn, sz,
+                               self.acc if is_acc else (255, 255, 255), al, shadow=True)
+                yy = y - 30 + (1 - k) * 40
+                self.soft_dark(img, layer, 0, yy, 0.45, 26)
+                self.blend(img, layer, 0, yy)
+            y += h + 34
+
+    # ---------- фото на весь кадр + самолёт по пунктирной дуге
+    def draw_flight(self, img, el, t):
+        import cv2
+        from PIL import Image, ImageDraw
+        np = self.np
+        if not hasattr(self, "_photo"):
+            ph = np.asarray(Image.open(el["photo"]).convert("RGB"))
+            sc = max(W / float(ph.shape[1]), H / float(ph.shape[0])) * 1.12
+            self._photo = cv2.resize(ph, None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA)
+            self._plane = plane_sprite(320)
+        ph = self._photo
+        k = min(1.0, (t - el["s"]) / (el["e"] - el["s"]))
+        z = 1.0 / 1.12 + (1 - 1.0 / 1.12) * k                # медленный наезд
+        M = np.array([[z, 0, W / 2.0 - ph.shape[1] / 2.0 * z], [0, z, H / 2.0 - ph.shape[0] / 2.0 * z]], np.float32)
+        sc_ = cv2.warpAffine(ph, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT).astype(np.float32)
+        P = np.array([(-190, 1120), (330, 1130), (560, 640), (1290, 330)], np.float64)
+
+        def bez(u):
+            return ((1 - u) ** 3 * P[0] + 3 * (1 - u) ** 2 * u * P[1] + 3 * (1 - u) * u * u * P[2] + u ** 3 * P[3])
+
+        u = 0.06 + 0.94 * k
+        layer = self.text_layer(W, H)
+        d = ImageDraw.Draw(layer)
+        n = 46
+        for j in range(n):                                    # пунктирный след
+            a, b = j / float(n), (j + 0.55) / float(n)
+            if b > u - 0.07:
+                break
+            p, q = bez(a), bez(b)
+            d.line([tuple(p + (0, 4)), tuple(q + (0, 4))], fill=(0, 0, 0, 70), width=9)
+            d.line([tuple(p), tuple(q)], fill=(255, 255, 255, 235), width=8)
+        self.blend(sc_, layer, 0, 0)
+        p, q = bez(u), bez(min(1.0, u + 0.01)) if u < 0.985 else bez(u) + (bez(1.0) - bez(0.98))
+        ang = math.degrees(math.atan2(-(q[1] - p[1]), q[0] - p[0]))
+        sp = self._plane.rotate(ang - 90, resample=Image.BICUBIC, expand=True)
+        shp = Image.new("RGBA", sp.size, (0, 0, 0, 0))
+        shp.putalpha(sp.getchannel("A").point(lambda v: int(v * 0.33)))
+        shp = Image.fromarray(cv2.GaussianBlur(np.asarray(shp), (0, 0), 9))
+        self.blend(sc_, shp, p[0] - sp.width / 2.0 + 34, p[1] - sp.height / 2.0 + 70)
+        self.blend(sc_, sp, p[0] - sp.width / 2.0, p[1] - sp.height / 2.0)
+        # фото выезжает снизу за 0.3 с
+        y0 = int(round(H * (1 - ease_out((t - el["s"] + 0.03) / 0.3))))
+        if y0 < H:
+            img[y0:] = sc_[:H - y0]
+
     # ---------- субтитры
     def draw_subs(self, img, t):
         st = self.st
@@ -1265,10 +1416,21 @@ class Painter:
                     if al <= 0.01:
                         continue
                     fill = (255, 255, 255)
-                    self.draw_text(layer, (wd["x"], ln["y"] - top + dy), it["w"], st["font"], ln["size"],
+                    self.draw_text(layer, (wd["x"], ln["y"] - top + dy), wd["text"], st["font"], ln["size"],
                                    fill, al, outline=st["outline"] if st["outline"] else 0,
                                    shadow=not st["outline"])
             acc = lay["acc"]
+            if st.get("soft"):
+                if c.get("dark"):          # светлый экран телефона под текстом → тёмная плашка
+                    ws = [(w_["x"], w_["x"] + w_["w"]) for l_ in lay["lines"] for w_ in l_["words"]]
+                    if acc:
+                        ws.append((acc["x"], acc["x"] + acc["w"]))
+                    bx0, bx1 = int(min(a_ for a_, _ in ws)) - 34, int(max(b_ for _, b_ in ws)) + 34
+                    by0, by1 = lay["top"] - 14, lay["bottom"] + 22
+                    m_ = rounded_mask(bx1 - bx0, by1 - by0, 30)[:, :, None] * 0.80
+                    img[by0:by1, bx0:bx1] = img[by0:by1, bx0:bx1] * (1 - m_) + self.np.array((24, 18, 16), self.np.float32) * m_
+                else:
+                    self.soft_dark(img, layer, 0, top, 0.6)
             if acc and t >= acc["it"]["s"] - 0.02:
                 self.blend(img, layer, 0, top)
                 self.draw_accent(img, acc, t)
@@ -1277,7 +1439,7 @@ class Painter:
             if acc and st["reveal"] == "dim" and st["acc_mode"] == "color":
                 # акцент «ждёт» тусклым, как остальные слова
                 l2 = self.text_layer(W, acc["h"] + 30)
-                self.draw_text(l2, (acc["x"], 6), acc["text"], st["afont"], acc["size"], (255, 255, 255),
+                self.draw_text(l2, (acc["x"], 6), acc["text"], acc["font"], acc["size"], (255, 255, 255),
                                st["dim"], shadow=True)
                 self.blend(img, l2, 0, acc["y"] - 6)
 
@@ -1296,8 +1458,10 @@ class Painter:
         if mode == "color":
             layer = self.text_layer(W, acc["h"] + 40)
             sc_dy = (1 - k) * 10
-            self.draw_text(layer, (acc["x"], 8 + sc_dy), acc["text"], st["afont"], size, accent, 0.35 + 0.65 * k,
+            self.draw_text(layer, (acc["x"], 8 + sc_dy), acc["text"], acc["font"], size, accent, 0.35 + 0.65 * k,
                            shadow=True)
+            if st.get("soft"):
+                self.soft_dark(img, layer, 0, acc["y"] - 8, 0.55)
             self.blend(img, layer, 0, acc["y"] - 8)
             return
         np = self.np
@@ -1376,6 +1540,37 @@ class Painter:
         self.blend(img, layer, x0, y0)
 
 
+def plane_sprite(size):
+    """белый пассажирский самолёт, вид сверху, носом вверх"""
+    from PIL import Image, ImageDraw
+    q = 4
+    n = size * q
+    im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+
+    def P(pts):
+        return [(x * n, y * n) for x, y in pts]
+
+    def both(pts, col):
+        d.polygon(P(pts), fill=col)
+        d.polygon(P([(1 - x, y) for x, y in pts]), fill=col)
+
+    wing, edge, body = (232, 238, 246, 255), (188, 200, 216, 255), (255, 255, 255, 255)
+    for x in (0.325, 0.675):                                  # двигатели
+        d.rounded_rectangle(P([(x - 0.024, 0.40), (x + 0.024, 0.53)]), radius=0.022 * n, fill=(150, 164, 184, 255))
+    both([(0.47, 0.36), (0.02, 0.62), (0.02, 0.665), (0.47, 0.56)], wing)
+    both([(0.47, 0.525), (0.02, 0.645), (0.02, 0.665), (0.47, 0.56)], edge)
+    both([(0.48, 0.80), (0.31, 0.905), (0.31, 0.94), (0.48, 0.895)], wing)
+    both([(0.48, 0.875), (0.31, 0.928), (0.31, 0.94), (0.48, 0.895)], edge)
+    d.ellipse(P([(0.445, 0.03), (0.555, 0.33)]), fill=body)
+    d.rectangle(P([(0.445, 0.18), (0.555, 0.72)]), fill=body)
+    d.polygon(P([(0.445, 0.72), (0.555, 0.72), (0.512, 0.97), (0.488, 0.97)]), fill=body)
+    d.rectangle(P([(0.532, 0.18), (0.555, 0.72)]), fill=(222, 230, 240, 255))
+    d.polygon(P([(0.468, 0.105), (0.532, 0.105), (0.543, 0.14), (0.457, 0.14)]), fill=(52, 72, 104, 255))
+    d.polygon(P([(0.5, 0.76), (0.512, 0.955), (0.488, 0.955)]), fill=(214, 70, 78, 255))
+    return im.resize((size, size), Image.LANCZOS)
+
+
 def rounded_mask(w, h, r):
     import numpy as np
     import cv2
@@ -1427,11 +1622,13 @@ def sfx_track(edit, probe, path):
         return w_ * 0.8 + p_ * 0.4
 
     snd = dict(pop=pop(), tick=tick(), whoosh=whoosh(), soft=soft())
+    if any(el["kind"] == "flight" for el in edit.get("elements", [])):
+        snd["flight"] = whoosh(1.7)
     for k in snd:
         snd[k] = snd[k] / (np.max(np.abs(snd[k])) + 1e-9)
     # громкость относительно голоса: заметно, но мягко
     voice = 10 ** (probe.get("mean_db", -24) / 20.0)
-    gain = dict(pop=voice * 1.9, tick=voice * 0.9, whoosh=voice * 1.5, soft=voice * 1.5)
+    gain = dict(pop=voice * 1.9, tick=voice * 0.9, whoosh=voice * 1.5, soft=voice * 1.5, flight=voice * 1.8)
     events = []
     for c in edit["chunks"]:
         events.append(("tick", c["start"]))
@@ -1441,6 +1638,8 @@ def sfx_track(edit, probe, path):
     for el in edit.get("elements", []):
         if el.get("_y") is None:
             continue
+        if el["kind"] == "flight":
+            events.append(("flight", el["s"])); continue
         events.append(("whoosh" if el["kind"] == "behind" else "soft", el["s"] - (0.18 if el["kind"] == "behind" else 0.05)))
     for kind, t in events:
         i = int(max(0, t) * sr)
@@ -1501,7 +1700,7 @@ def cmd_sketches(a):
     cand = []
     for el in edit.get("elements", []):
         if el.get("_y") is not None:
-            cand.append((el["s"] + 0.8, "за головой" if el["kind"] == "behind" else "плашка"))
+            cand.append((el["s"] + 0.8, KIND_RU[el["kind"]]))
     for i, c in enumerate(edit["chunks"]):
         acc = next((it for it in c["items"] if it["a"] and not it.get("inline")), None)
         cand.append((min(c["end"] - 0.06, (acc["s"] + 0.3) if acc else c["items"][-1]["s"] + 0.3),
