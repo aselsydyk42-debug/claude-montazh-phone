@@ -1327,7 +1327,8 @@ class Painter:
     # ---------- заголовок: строки, акцент в *звёздочках* крупнее и другим шрифтом
     def draw_title(self, img, el, t):
         st = self.st
-        k_out = 1 - ease((t - el["e"] + 0.25) / 0.25) if t > el["e"] - 0.25 else 1.0
+        fo = el.get("out", 0.25)                               # длительность исчезновения, с
+        k_out = 1 - ease((t - el["e"] + fo) / fo) if t > el["e"] - fo else 1.0
         y = el["_y"]
         if el.get("y2") is not None and t >= el.get("y2_from", 0):
             y = el["y2"]                                      # другое место после склейки (не на лице)
