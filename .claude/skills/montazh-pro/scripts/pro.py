@@ -1425,6 +1425,10 @@ class Painter:
         for c, lay in zip(self.e["chunks"], self.layouts):
             if not (c["start"] <= t < c["end"]) or c.get("hide"):
                 continue
+            # sub_alt: [{"s","e","y"?,"dark"?}] — на этом отрезке субтитры в другом месте (лицо) / на тёмной плашке
+            alt = next((a_ for a_ in self.e.get("sub_alt", []) if a_["s"] <= t < a_["e"]), {})
+            if alt.get("y"):
+                lay = chunk_layout(c, st, alt["y"], self.e.get("size"))
             top, bottom = lay["top"] - 20, lay["bottom"] + 20
             layer = self.text_layer(W, bottom - top)
             for ln in lay["lines"]:
@@ -1445,7 +1449,7 @@ class Painter:
                                    shadow=not st["outline"])
             acc = lay["acc"]
             if st.get("soft"):
-                if c.get("dark"):          # светлый экран телефона под текстом → тёмная плашка
+                if c.get("dark") or alt.get("dark"):          # светлый экран телефона под текстом → тёмная плашка
                     ws = [(w_["x"], w_["x"] + w_["w"]) for l_ in lay["lines"] for w_ in l_["words"]]
                     if acc:
                         ws.append((acc["x"], acc["x"] + acc["w"]))
